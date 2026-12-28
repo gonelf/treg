@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 # `auth` is the provider's DEFAULT shape; a per-variable form (CLIENT_ID/SECRET → oauth2) can override
 # it. Served at GET /providers.json so the CLI can refresh centrally (bundled copy = offline fallback);
 # bump CATALOG_VERSION whenever entries change so a cache can tell it's stale.
-CATALOG_VERSION = 30  # v30: Virlo, ComputeSDK, Taste Labs
+CATALOG_VERSION = 31  # v31: LaunchPass
 # `skills` (optional) matches a SKILL FOLDER name for file-credential skills that have no env var to
 # key on (OAuth token files etc.) — see `match_skill`. Such providers carry `tokens: []` so the env
 # scanner never mis-detects them as a simple bearer key (their real auth is OAuth + extra headers).
@@ -316,6 +316,8 @@ CATALOG: list[dict] = [
     {"provider": "Unsplash",    "tokens": ["UNSPLASH"],            "base_url": "https://api.unsplash.com",                        "auth": {"shape": "api_key_header", "header": "Authorization", "format": "Client-ID {secret}"}},
     {"provider": "Giphy",       "tokens": ["GIPHY"],               "base_url": "https://api.giphy.com/v1",                        "auth": {"shape": "query", "param": "api_key"}},
     {"provider": "OpenWeather", "tokens": ["OPENWEATHER", "OWM"],  "base_url": "https://api.openweathermap.org/data/2.5",         "auth": {"shape": "query", "param": "appid"}},
+    # Product launches & directories
+    {"provider": "LaunchPass",  "tokens": ["LAUNCHPASS"],          "base_url": "https://www.launchpass.net/api/mcp",              "auth": {"shape": "bearer"}},
 ]
 
 # Per-variable credential FORMS that override a provider's default auth, and combine two vars into one

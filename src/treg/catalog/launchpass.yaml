@@ -1,0 +1,235 @@
+provider: launchpass
+source:
+  docs: https://www.launchpass.net/dashboard/agents # agent-token docs live behind the dashboard; tool schemas below transcribed from the live tools/list, 2026-12-28
+  openapi: null # LaunchPass publishes no OpenAPI spec; its agent surface is one MCP (JSON-RPC) endpoint
+  curated: 2026-12-28
+# UPSTREAM SHAPE — READ FIRST: LaunchPass's agent surface is a single MCP endpoint,
+# POST https://www.launchpass.net/api/mcp (Streamable HTTP, JSON-RPC), not a set of REST
+# paths. Every "endpoint" below is one MCP tool on that endpoint: method POST, path /api/mcp,
+# body {"jsonrpc":"2.0","id":<n>,"method":"tools/call","params":{"name":<tool>,"arguments":{...}}}.
+# The arguments of each tool are documented per endpoint under input.arguments. If treg's
+# adapter cannot yet carry an MCP upstream, this file is the complete, verified spec of what
+# would need carrying — flagged openly rather than dressed up as REST.
+# OWN-KEY-ONLY (the CoinGecko pattern): every tool except domains.dr acts on the CALLER'S OWN
+# LaunchPass account — their products, their badges, their invites. A platform key held by treg
+# could only ever manage treg's own products, so platform serving does not apply; callers connect
+# their own agent token (self-serve, minted at /dashboard/agents, sent as a Bearer header) and
+# calls are unmetered. domains.dr is the one exception: it is account-independent and could be
+# platform-served if maintainers want it.
+# PRICING: LaunchPass charges nothing per API call and publishes no per-call rate. Accounts are
+# free; the paid products are a $9 one-time fee to add a product and a $49 done-for-you
+# submission service ("First class"). Public pricing page: https://launchpass.net/pricing
+# (live, checked 2026-12-28).
+pricing_url: https://launchpass.net/pricing
+# Cache judgment: responses are the caller's own account data (their products and badges),
+# not third-party data — nothing here should be cached or archived by the proxy.
+cache:
+  mode: transient
+  max_age_s: 0
+  license_quote: "n/a — responses are the calling account's own data"
+  source_url: https://launchpass.net/
+  checked: "2026-12-28"
+defaults:
+  bill: {miss: charged, error: charged} # moot: every endpoint is $0; kept for schema parity
+  provenance: {source: live, source_url: 'https://www.launchpass.net/api/mcp', checked: '2026-12-28', confidence: verified}
+# Proposed taxonomy additions (no existing platform covers product-launch / directory-badge
+# jobs; merged here on review per the capabilities.yaml convention):
+proposed_capabilities:
+  platform: {slug: launch, label: "Product launches & directories", category: "SEO/AEO", summary: "Launch pages, directory badges and launch-week listings for new products."}
+  capabilities:
+    launch.products.list: "List the products on your LaunchPass account"
+    launch.badges.list: "List a product's directory badges"
+    launch.badges.add: "Add a directory badge to a product"
+    launch.badges.pause: "Stop showing a directory badge without deleting it"
+    launch.badges.show: "Show a paused directory badge again"
+    launch.badges.remove: "Permanently delete a directory badge"
+    launch.badges.fragment: "Get a product's badges as static HTML to paste into a page"
+    launch.badges.snippet: "Get every way to install a product's badges on its site"
+    launch.badges.verify-install: "Check a product's live homepage for its installed badges"
+    launch.invites.create: "Create a pre-filled invite link for a product not yet on LaunchPass"
+endpoints:
+  - id: launchpass.products.list
+    domain: launch
+    capability: launch.products.list
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: list_products
+    name: "List the products on your LaunchPass account"
+    summary: "Every product on the calling account, with id, name, website URL and badge-install state — the id source for every other endpoint"
+    input:
+      note: "no arguments"
+    test_request: {arguments: {}}
+    price: {value: '0', currency: USD, per: 1, unit: call, note: "free — LaunchPass charges nothing per API call"}
+    verified: 2026-12-28
+    example_response: examples/launchpass.products.list.json
+
+  - id: launchpass.banners.list
+    domain: launch
+    capability: launch.badges.list
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: list_banners
+    name: "List a product's directory badges in display order"
+    summary: "Showing and paused badges for one product, each with id, directory name, state and the badge HTML"
+    input:
+      arguments:
+        product_id: {type: string, required: true, note: "Product id from launchpass.products.list", example: "prod_…"}
+    test_request: {arguments: {product_id: "prod_d1abfbd38b9fcea26387b244"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: 2026-12-28
+    example_response: examples/launchpass.banners.list.json
+
+  - id: launchpass.banners.add
+    domain: launch
+    capability: launch.badges.add
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: add_banner
+    name: "Add a directory badge to a product"
+    summary: "Add a directory's badge exactly as the directory issued it (links and images only, no scripts). Idempotent: re-adding an existing badge returns it unchanged with deduplicated: true"
+    input:
+      arguments:
+        product_id: {type: string, required: true}
+        directory_name: {type: string, required: true, note: "e.g. \"Startup Fame\"", example: "Startup Fame"}
+        snippet: {type: string, required: true, note: "The badge's HTML, max 20000 chars"}
+    test_request: {arguments: {product_id: "prod_…", directory_name: "Startup Fame", snippet: "<a href=\"https://startupfa.me/s/example\"><img src=\"https://startupfa.me/badge\" alt=\"Featured on Startup Fame\" /></a>"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: null # WRITE — schema verified via tools/list 2026-12-28; not live-called (would change vendor data)
+
+  - id: launchpass.banners.pause
+    domain: launch
+    capability: launch.badges.pause
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: pause_banner
+    name: "Stop showing a directory badge without deleting it"
+    summary: "Pauses one badge by id; idempotent"
+    input:
+      arguments:
+        banner_id: {type: string, required: true, note: "Banner id from launchpass.banners.list"}
+    test_request: {arguments: {banner_id: "bnr_…"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: null # WRITE — schema verified 2026-12-28; not live-called
+
+  - id: launchpass.banners.show
+    domain: launch
+    capability: launch.badges.show
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: show_banner
+    name: "Show a paused directory badge again"
+    summary: "Un-pauses one badge by id; idempotent"
+    input:
+      arguments:
+        banner_id: {type: string, required: true}
+    test_request: {arguments: {banner_id: "bnr_…"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: null # WRITE — schema verified 2026-12-28; not live-called
+
+  - id: launchpass.banners.remove
+    domain: launch
+    capability: launch.badges.remove
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: remove_banner
+    name: "Permanently delete a directory badge"
+    summary: "Deletes one badge by id; cannot be undone (pause is the reversible alternative); idempotent"
+    input:
+      arguments:
+        banner_id: {type: string, required: true}
+    test_request: {arguments: {banner_id: "bnr_…"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: null # WRITE, destructive — schema verified 2026-12-28; not live-called
+
+  - id: launchpass.banners.fragment
+    domain: launch
+    capability: launch.badges.fragment
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: get_fragment
+    name: "Get a product's badges as static HTML"
+    summary: "The showing badges as static, crawlable HTML to paste into a page — the form directories verify in raw page source. A snapshot: re-paste after badge changes"
+    input:
+      arguments:
+        product_id: {type: string, required: true}
+    test_request: {arguments: {product_id: "prod_d1abfbd38b9fcea26387b244"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: 2026-12-28
+    example_response: examples/launchpass.banners.fragment.json
+
+  - id: launchpass.banners.snippet
+    domain: launch
+    capability: launch.badges.snippet
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: get_snippet
+    name: "Get every way to install a product's badges on its site"
+    summary: "Script, iframe and inline install forms for the product's badge strip; the first three install once and then follow later badge changes"
+    input:
+      arguments:
+        product_id: {type: string, required: true}
+    test_request: {arguments: {product_id: "prod_d1abfbd38b9fcea26387b244"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: 2026-12-28
+    example_response: examples/launchpass.banners.snippet.json
+
+  - id: launchpass.banners.check-install
+    domain: launch
+    capability: launch.badges.verify-install
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: check_install
+    name: "Check a product's live homepage for its installed badges"
+    summary: "Fetches the product's live homepage and reports install status, whether badges are showing, which badge links are missing from the raw HTML, and CSP guidance"
+    input:
+      arguments:
+        product_id: {type: string, required: true}
+    test_request: {arguments: {product_id: "prod_d1abfbd38b9fcea26387b244"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: 2026-12-28
+    example_response: examples/launchpass.banners.check-install.json
+
+  - id: launchpass.invites.create
+    domain: launch
+    capability: launch.invites.create
+    scope: own_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: create_invite
+    name: "Create a pre-filled invite link for a product not yet on LaunchPass"
+    summary: "Returns an invite URL; whoever opens it signs in and claims it, creating the product in their account for free with the data pre-filled. Idempotent per website domain (an existing pending invite is returned with deduplicated: true)"
+    input:
+      arguments:
+        name: {type: string, required: true, example: "Example App"}
+        website_url: {type: string, required: true, example: "https://example.com"}
+        tagline: {type: string, required: false, note: "One-line pitch, max 300 chars"}
+        description: {type: string, required: false, note: "Max 5000 chars"}
+    test_request: {arguments: {name: "Example App", website_url: "https://example.com"}}
+    price: {value: '0', currency: USD, per: 1, unit: call}
+    verified: null # WRITE — schema verified 2026-12-28; not live-called (creates a real invite)
+
+  - id: launchpass.domains.dr
+    domain: web
+    capability: web.domain.authority
+    scope: any_account
+    method: POST
+    path: /api/mcp
+    mcp_tool: get_dr
+    name: "Get a domain's Ahrefs Domain Rating (DR 0–100)"
+    summary: "The current Ahrefs Domain Rating for a domain or URL (reduced to its registrable domain), fetched live from the DR provider; nothing is stored. Rate limit: 30 calls/minute per account. The one endpoint here that is account-independent and could be platform-served"
+    input:
+      arguments:
+        domain: {type: string, required: true, example: "sendsheep.net"}
+    test_request: {arguments: {domain: "launchpass.net"}}
+    price: {value: '0', currency: USD, per: 1, unit: call, note: "free on the caller's own token today; if platform-served, the vendor's underlying DR cost sits with the vendor's provider account"}
+    verified: 2026-12-28
+    example_response: examples/launchpass.domains.dr.json
